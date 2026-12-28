@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0a12">
+<title>VoiceLab – Free Text to Speech</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --text:#f4f4f8; --muted:#9b9bb0; --line:rgba(255,255,255,.1); --glass:rgba(255,255,255,.05); }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+    color: var(--text); min-height: 100vh; padding: 24px 14px 40px;
+    background:
+      radial-gradient(600px 400px at 10% 0%, rgba(124,92,255,.28), transparent 70%),
+      radial-gradient(500px 400px at 100% 30%, rgba(0,200,255,.16), transparent 70%),
+      #0a0a12;
+    background-attachment: fixed;
+  }
+  main { max-width: 680px; margin: 0 auto; display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
+  header { text-align: center; margin-bottom: 6px; }
+  h1 { font-size: 1.9rem; letter-spacing: -.02em; }
+  header p { color: var(--muted); font-size: .9rem; margin-top: 4px; }
+  .card {
+    background: var(--glass); border: 1px solid var(--line); border-radius: 18px; padding: 16px;
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  }
+  label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 8px; }
+  input[type=url], textarea, select {
+    width: 100%; background: rgba(0,0,0,.35); color: var(--text); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px; font: inherit; font-size: 16px; outline: none;
+  }
+  input[type=url]:focus, textarea:focus, select:focus { border-color: #8b6dff; }
+  textarea { min-height: 200px; resize: vertical; line-height: 1.6; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; min-width: 0; }
+  .between { display: flex; justify-content: space-between; gap: 8px; font-size: .8rem; color: var(--muted); }
+  button, .btn {
+    border: 1px solid var(--line); background: rgba(255,255,255,.08); color: var(--text);
+    border-radius: 12px; padding: 12px 16px; font: inherit; font-weight: 600; cursor: pointer;
+    text-decoration: none; text-align: center;
+  }
+  button:disabled { opacity: .6; cursor: wait; }
+  #generate {
+    width: 100%; padding: 16px; border: 0; font-size: 1.05rem; color: #0a0a12;
+    background: linear-gradient(100deg, #fff, #c9bcff 60%, #9fe6ff);
+    display: flex; justify-content: center; align-items: center; gap: 10px;
+  }
+  .spinner {
+    width: 18px; height: 18px; border: 3px solid rgba(0,0,0,.2); border-top-color: #0a0a12;
+    border-radius: 50%; animation: spin .8s linear infinite; display: none;
+  }
+  .loading .spinner { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  input[type=range] { width: 100%; accent-color: #8b6dff; margin: 4px 0 2px; }
+  .slider + .slider { margin-top: 16px; }
+  .status { font-size: .85rem; color: var(--muted); margin-top: 8px; min-height: 1.2em; overflow-wrap: anywhere; }
+  .status.error { color: #ff8a8a; }
+  .status.ok { color: #7dffb3; }
+  audio { width: 100%; margin-bottom: 12px; }
+  #download { display: block; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🎙️ VoiceLab</h1>
+    <p>Natural Hindi, Hinglish &amp; English voices</p>
+  </header>
+
+  <section class="card">
+    <label for="api">Backend API URL (your Render link)</label>
+    <div class="row">
+      <input id="api" type="url" placeholder="https://your-app.onrender.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="save" type="button">Connect</button>
+    </div>
+    <div id="apiStatus" class="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <label for="text">Your script</label>
+    <textarea id="text" maxlength="10000" placeholder="नमस्ते! आज हम कुछ नया सीखेंगे।&#10;Hello dosto, welcome to my channel!"></textarea>
+    <div class="between" style="margin-top:8px">
+      <span>Tip: Hindi in देवनागरी sounds best</span>
+      <span id="count">0 / 10,000</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <label for="voice">Voice</label>
+    <select id="voice"></select>
+  </section>
+
+  <section class="card">
+    <div class="slider">
+      <div class="between"><span>Speed</span><span id="rateVal">0%</span></div>
+      <input id="rate" type="range" min="-50" max="100" step="5" value="0" aria-label="Speed">
+    </div>
+    <div class="slider">
+      <div class="between"><span>Pitch</span><span id="pitchVal">0 Hz</span></div>
+      <input id="pitch" type="range" min="-50" max="50" step="2" value="0" aria-label="Pitch">
+    </div>
+  </section>
+
+  <button id="generate" type="button"><span class="spinner"></span><span id="genLabel">Generate Voice</span></button>
+  <div id="status" class="status" aria-live="polite" style="text-align:center"></div>
+
+  <section id="result" class="card" hidden>
+    <audio id="player" controls></audio>
+    <a id="download" class="btn" download="voice.mp3">⬇ Download MP3</a>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const apiInput = $("api"), textBox = $("text"), voiceSel = $("voice");
+
+// Shown immediately; replaced by the server's list after connecting.
+const DEFAULT_VOICES = [
+  { id: "hi-IN-SwaraNeural", name: "Swara (Female)", group: "Hindi / Hinglish" },
+  { id: "hi-IN-MadhurNeural", name: "Madhur (Male)", group: "Hindi / Hinglish" },
+  { id: "en-IN-NeerjaNeural", name: "Neerja (Female)", group: "English (India)" },
+  { id: "en-IN-PrabhatNeural", name: "Prabhat (Male)", group: "English (India)" },
+  { id: "en-US-JennyNeural", name: "Jenny (Female)", group: "English (US)" },
+  { id: "en-US-GuyNeural", name: "Guy (Male)", group: "English (US)" }
+];
+
+const store = {
+  get(key) { try { return localStorage.getItem(key) || ""; } catch { return ""; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch {} }
+};
+
+function setStatus(el, message, type = "") {
+  el.textContent = message;
+  el.className = "status " + type;
+}
+
+function fillVoices(list) {
+  const selected = voiceSel.value || store.get("tts_voice");
+  const groups = {};
+  voiceSel.textContent = "";
+  for (const v of list) {
+    if (!groups[v.group]) {
+      groups[v.group] = document.createElement("optgroup");
+      groups[v.group].label = v.group;
+      voiceSel.append(groups[v.group]);
+    }
+    groups[v.group].append(new Option(v.name, v.id));
+  }
+  if (list.some(v => v.id === selected)) voiceSel.value = selected;
+}
+
+function apiUrl() {
+  let url = apiInput.value.trim().replace(/\/+$/, "");
+  if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+  return url;
+}
+
+async function request(url, options = {}, timeout = 90000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) {
+      let message = "Server error " + res.status;
+      try {
+        const body = await res.json();
+        if (typeof body.detail === "string") message = body.detail;
+      } catch {}
+      throw new Error(message);
+    }
+    // Read the body while the timeout is still active.
+    const type = res.headers.get("content-type") || "";
+    return type.includes("audio") ? await res.blob() : await res.json();
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("Request timed out. Please try again.");
+    if (err instanceof TypeError) throw new Error("Cannot reach the server. Check the URL, or wait a minute and retry.");
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function connect() {
+  const url = apiUrl();
+  const status = $("apiStatus");
+  if (!url) return setStatus(status, "Paste your Render URL first.", "error");
+  apiInput.value = url;
+  store.set("tts_api", url);
+  setStatus(status, "Connecting… a sleeping free server takes about a minute.");
+  $("save").disabled = true;
+  try {
+    const list = await request(url + "/voices");
+    if (!Array.isArray(list)) throw new Error("That URL is not the TTS backend.");
+    fillVoices(list);
+    setStatus(status, "✓ Connected", "ok");
+  } catch (err) {
+    setStatus(status, err.message, "error");
+  } finally {
+    $("save").disabled = false;
+  }
+}
+
+let audioUrl = null;
+
+async function generate() {
+  const url = apiUrl();
+  const text = textBox.value.trim();
+  const status = $("status"), button = $("generate");
+  if (!url) { apiInput.focus(); return setStatus(status, "Add your backend URL first.", "error"); }
+  if (!text) { textBox.focus(); return setStatus(status, "Type some text first.", "error"); }
+  apiInput.value = url;
+  store.set("tts_api", url);
+
+  button.disabled = true;
+  button.classList.add("loading");
+  $("genLabel").textContent = "Generating…";
+  setStatus(status, "First request after a break can take about a minute.");
+  try {
+    const voice = voiceSel.value;
+    const blob = await request(url + "/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, rate: Number($("rate").value), pitch: Number($("pitch").value) })
+    }, 360000);
+    if (!(blob instanceof Blob)) throw new Error("The server did not return audio.");
+
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = URL.createObjectURL(blob);
+    $("player").src = audioUrl;
+    $("download").href = audioUrl;
+    $("download").download = voice + "-" + Date.now() + ".mp3";
+    $("result").hidden = false;
+    setStatus(status, "✓ Ready", "ok");
+    $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("player").play().catch(() => {}); // some phones block autoplay
+  } catch (err) {
+    setStatus(status, err.message, "error");
+  } finally {
+    button.disabled = false;
+    button.classList.remove("loading");
+    $("genLabel").textContent = "Generate Voice";
+  }
+}
+
+function updateCount() {
+  $("count").textContent = textBox.value.length.toLocaleString("en-US") + " / 10,000";
+}
+
+textBox.addEventListener("input", () => { updateCount(); store.set("tts_text", textBox.value); });
+voiceSel.addEventListener("change", () => store.set("tts_voice", voiceSel.value));
+$("rate").addEventListener("input", e => {
+  const v = Number(e.target.value);
+  $("rateVal").textContent = (v > 0 ? "+" : "") + v + "%";
+});
+$("pitch").addEventListener("input", e => {
+  const v = Number(e.target.value);
+  $("pitchVal").textContent = (v > 0 ? "+" : "") + v + " Hz";
+});
+$("save").addEventListener("click", connect);
+$("generate").addEventListener("click", generate);
+
+fillVoices(DEFAULT_VOICES);
+textBox.value = store.get("tts_text");
+updateCount();
+apiInput.value = store.get("tts_api");
+if (apiInput.value) connect();
+</script>
+</body>
+</html>
